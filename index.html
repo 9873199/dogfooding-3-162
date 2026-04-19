@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>三维数据柱状图查看器</title>
+    <script async src="https://unpkg.com/es-module-shims@1.6.3/dist/es-module-shims.js"></script>
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+            background: #1a1a2e;
+        }
+        #canvas-container {
+            position: fixed;
+            top: 60px;
+            left: 0;
+            width: 100%;
+            height: calc(100% - 60px);
+        }
+        .toolbar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 60px;
+            background: linear-gradient(135deg, #16213e 0%, #1a1a2e 100%);
+            display: flex;
+            align-items: center;
+            padding: 0 20px;
+            gap: 15px;
+            z-index: 100;
+            border-bottom: 1px solid #0f3460;
+        }
+        .toolbar label {
+            color: #eee;
+            font-size: 14px;
+            margin-right: 5px;
+        }
+        .toolbar select, .toolbar input, .toolbar button {
+            padding: 8px 12px;
+            border: none;
+            border-radius: 6px;
+            font-size: 14px;
+            outline: none;
+        }
+        .toolbar select {
+            background: #0f3460;
+            color: white;
+            cursor: pointer;
+            min-width: 150px;
+        }
+        .toolbar input {
+            background: #0f3460;
+            color: white;
+            min-width: 200px;
+        }
+        .toolbar button {
+            background: linear-gradient(135deg, #e94560 0%, #ff6b6b 100%);
+            color: white;
+            cursor: pointer;
+            font-weight: 600;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .toolbar button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 15px rgba(233, 69, 96, 0.4);
+        }
+        #tooltip {
+            position: fixed;
+            background: rgba(15, 52, 96, 0.95);
+            color: white;
+            padding: 12px 16px;
+            border-radius: 8px;
+            font-size: 14px;
+            pointer-events: none;
+            z-index: 1000;
+            display: none;
+            border: 1px solid #e94560;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+        }
+        #tooltip .title {
+            font-weight: bold;
+            font-size: 16px;
+            margin-bottom: 5px;
+            color: #e94560;
+        }
+        .axis-label {
+            position: absolute;
+            color: #aaa;
+            font-size: 12px;
+            pointer-events: none;
+            text-shadow: 0 0 5px rgba(0,0,0,0.8);
+            white-space: nowrap;
+        }
+    </style>
+</head>
+<body>
+    <div class="toolbar">
+        <label>数据集:</label>
+        <select id="dataset-select">
+            <option value="A">数据组 A - 月度销售额</option>
+            <option value="B">数据组 B - 季度利润对比</option>
+            <option value="C">数据组 C - 编程语言热度</option>
+            <option value="D">数据组 D - 年度用户增长</option>
+            <option value="E">数据组 E - 游戏帧率测试</option>
+        </select>
+        
+        <label>配色方案:</label>
+        <select id="color-scheme">
+            <option value="default">默认渐变</option>
+            <option value="ocean">海洋蓝</option>
+            <option value="sunset">日落橙</option>
+            <option value="forest">森林绿</option>
+        </select>
+        
+        <label>自定义 JSON:</label>
+        <input type="text" id="custom-data" placeholder='[{"label":"A","value":100},...]'>
+        <button id="render-btn">渲染</button>
+    </div>
+    
+    <div id="canvas-container"></div>
+    <div id="tooltip"></div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        const datasets = {
+            A: {
+                name: '月度销售额',
+                type: '1d',
+                data: [
+                    { label: '一月', value: 42 },
+                    { label: '二月', value: 38 },
+                    { label: '三月', value: 55 },
+                    { label: '四月', value: 48 },
+                    { label: '五月', value: 62 },
+                    { label: '六月', value: 71 },
+                    { label: '七月', value: 58 },
+                    { label: '八月', value: 65 },
+                    { label: '九月', value: 73 },
+                    { label: '十月', value: 80 },
+                    { label: '十一月', value: 91 },
+                    { label: '十二月', value: 88 }
+                ]
+            },
+            B: {
+                name: '季度利润对比',
+                type: '2d',
+                xLabels: ['Q1', 'Q2', 'Q3', 'Q4'],
+                zLabels: ['硬件', '软件', '服务'],
+                data: [
+                    [120, 95, 130, 145],
+                    [200, 210, 195, 240],
+                    [80, 90, 110, 125]
+                ]
+            },
+            C: {
+                name: '编程语言热度',
+                type: '1d',
+                data: [
+                    { label: 'Python', value: 95 },
+                    { label: 'JavaScript', value: 88 },
+                    { label: 'TypeScript', value: 76 },
+                    { label: 'Java', value: 72 },
+                    { label: 'Go', value: 65 },
+                    { label: 'Rust', value: 58 },
+                    { label: 'C++', value: 53 },
+                    { label: 'Swift', value: 41 }
+                ]
+            },
+            D: {
+                name: '年度用户增长',
+                type: '2d',
+                xLabels: ['2022', '2023', '2024', '2025'],
+                zLabels: ['华东', '华南', '华北', '西部'],
+                data: [
+                    [1200, 1800, 2500, 3200],
+                    [800, 1100, 1600, 2100],
+                    [600, 900, 1300, 1700],
+                    [400, 650, 950, 1400]
+                ]
+            },
+            E: {
+                name: '游戏帧率测试',
+                type: '1d',
+                data: [
+                    { label: '场景A', value: 144 },
+                    { label: '场景B', value: 120 },
+                    { label: '场景C', value: 98 },
+                    { label: '场景D', value: 75 },
+                    { label: '场景E', value: 60 },
+                    { label: '场景F', value: 45 }
+                ]
+            }
+        };
+
+        const colorSchemes = {
+            default: [0x667eea, 0x764ba2, 0x6B8DD6, 0x8E37D7],
+            ocean: [0x00d2ff, 0x3a7bd5, 0x00d2ff, 0x0072ff],
+            sunset: [0xff8a00, 0xe52e2e, 0xff6b6b, 0xffd93d],
+            forest: [0x11998e, 0x38ef7d, 0x56ab2f, 0xa8e063]
+        };
+
+        let scene, camera, renderer, controls;
+        let bars = [];
+        let labelElements = [];
+        let labelPositions = [];
+        let currentDataset = 'A';
+        let currentColorScheme = 'default';
+        let raycaster, mouse;
+        let hoveredBar = null;
+        let animationProgress = {};
+
+        function loadConfig() {
+            const saved = localStorage.getItem('3d-bar-chart-config');
+            if (saved) {
+                const config = JSON.parse(saved);
+                currentDataset = config.dataset || 'A';
+                currentColorScheme = config.colorScheme || 'default';
+                document.getElementById('dataset-select').value = currentDataset;
+                document.getElementById('color-scheme').value = currentColorScheme;
+            }
+        }
+
+        function saveConfig() {
+            localStorage.setItem('3d-bar-chart-config', JSON.stringify({
+                dataset: currentDataset,
+                colorScheme: currentColorScheme
+            }));
+        }
+
+        function init() {
+            loadConfig();
+            
+            const container = document.getElementById('canvas-container');
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x1a1a2e);
+
+            camera = new THREE.PerspectiveCamera(50, width / height, 0.1, 1000);
+            camera.position.set(15, 15, 15);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(width, height);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            container.appendChild(renderer.domElement);
+
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.minDistance = 5;
+            controls.maxDistance = 50;
+
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            directionalLight.position.set(10, 20, 10);
+            directionalLight.castShadow = true;
+            directionalLight.shadow.mapSize.width = 2048;
+            directionalLight.shadow.mapSize.height = 2048;
+            scene.add(directionalLight);
+
+            const groundGeometry = new THREE.PlaneGeometry(40, 40);
+            const groundMaterial = new THREE.MeshStandardMaterial({ 
+                color: 0x16213e, 
+                roughness: 0.8 
+            });
+            const ground = new THREE.Mesh(groundGeometry, groundMaterial);
+            ground.rotation.x = -Math.PI / 2;
+            ground.receiveShadow = true;
+            scene.add(ground);
+
+            const gridHelper = new THREE.GridHelper(40, 40, 0x0f3460, 0x0f3460);
+            gridHelper.position.y = 0.01;
+            scene.add(gridHelper);
+
+            const axesHelper = new THREE.AxesHelper(10);
+            axesHelper.position.set(-15, 0.02, -15);
+            scene.add(axesHelper);
+
+            raycaster = new THREE.Raycaster();
+            mouse = new THREE.Vector2();
+
+            renderer.domElement.addEventListener('mousemove', onMouseMove);
+
+            window.addEventListener('resize', onWindowResize);
+
+            document.getElementById('dataset-select').addEventListener('change', (e) => {
+                currentDataset = e.target.value;
+                saveConfig();
+                renderBars();
+            });
+
+            document.getElementById('color-scheme').addEventListener('change', (e) => {
+                currentColorScheme = e.target.value;
+                saveConfig();
+                updateColors();
+            });
+
+            document.getElementById('render-btn').addEventListener('click', renderCustomData);
+
+            renderBars();
+            animate();
+        }
+
+        function onWindowResize() {
+            const container = document.getElementById('canvas-container');
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        }
+
+        function onMouseMove(event) {
+            const rect = renderer.domElement.getBoundingClientRect();
+            mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+            mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObjects(bars.map(b => b.mesh));
+
+            if (intersects.length > 0) {
+                const bar = bars.find(b => b.mesh === intersects[0].object);
+                if (bar && bar !== hoveredBar) {
+                    if (hoveredBar) {
+                        hoveredBar.mesh.material.emissive.setHex(0x000000);
+                    }
+                    hoveredBar = bar;
+                    bar.mesh.material.emissive.setHex(0x333333);
+                    
+                    const tooltip = document.getElementById('tooltip');
+                    tooltip.style.display = 'block';
+                    tooltip.style.left = (event.clientX + 15) + 'px';
+                    tooltip.style.top = (event.clientY + 15) + 'px';
+                    tooltip.innerHTML = `<div class="title">${bar.label}</div><div>数值: ${bar.value}</div>`;
+                } else if (bar) {
+                    const tooltip = document.getElementById('tooltip');
+                    tooltip.style.left = (event.clientX + 15) + 'px';
+                    tooltip.style.top = (event.clientY + 15) + 'px';
+                }
+            } else {
+                if (hoveredBar) {
+                    hoveredBar.mesh.material.emissive.setHex(0x000000);
+                    hoveredBar = null;
+                }
+                document.getElementById('tooltip').style.display = 'none';
+            }
+        }
+
+        function clearBars() {
+            bars.forEach(bar => {
+                scene.remove(bar.mesh);
+                bar.mesh.geometry.dispose();
+                bar.mesh.material.dispose();
+            });
+            bars = [];
+            
+            labelElements.forEach(el => el.remove());
+            labelElements = [];
+            labelPositions = [];
+            
+            animationProgress = {};
+        }
+
+        function getBarColor(index, total) {
+            const colors = colorSchemes[currentColorScheme];
+            const t = index / Math.max(total - 1, 1);
+            const colorIndex = Math.floor(t * (colors.length - 1));
+            const nextIndex = Math.min(colorIndex + 1, colors.length - 1);
+            const localT = (t * (colors.length - 1)) % 1;
+            
+            const c1 = new THREE.Color(colors[colorIndex]);
+            const c2 = new THREE.Color(colors[nextIndex]);
+            return c1.lerp(c2, localT);
+        }
+
+        function renderBars() {
+            clearBars();
+            
+            const dataset = datasets[currentDataset];
+            const colors = colorSchemes[currentColorScheme];
+            
+            if (dataset.type === '1d') {
+                render1DBars(dataset);
+            } else {
+                render2DBars(dataset);
+            }
+        }
+
+        function render1DBars(dataset) {
+            const data = dataset.data;
+            const maxValue = Math.max(...data.map(d => d.value));
+            const spacing = 2;
+            const totalWidth = (data.length - 1) * spacing;
+            const startX = -totalWidth / 2;
+            const barWidth = Math.min(1.5, spacing * 0.8);
+
+            createYAxis(maxValue);
+
+            data.forEach((item, index) => {
+                const x = startX + index * spacing;
+                const z = 0;
+                
+                const geometry = new THREE.BoxGeometry(barWidth, 1, barWidth);
+                const material = new THREE.MeshStandardMaterial({
+                    color: getBarColor(index, data.length),
+                    metalness: 0.3,
+                    roughness: 0.5
+                });
+                
+                const bar = new THREE.Mesh(geometry, material);
+                bar.position.set(x, 0, z);
+                bar.castShadow = true;
+                bar.receiveShadow = true;
+                scene.add(bar);
+                
+                const targetHeight = (item.value / maxValue) * 10;
+                bars.push({
+                    mesh: bar,
+                    label: item.label,
+                    value: item.value,
+                    targetHeight: targetHeight,
+                    baseY: barWidth / 2
+                });
+                
+                animationProgress[bars.length - 1] = 0;
+                
+                createXLabel(x, z - 2, item.label);
+            });
+        }
+
+        function render2DBars(dataset) {
+            const { xLabels, zLabels, data } = dataset;
+            const maxValue = Math.max(...data.flat());
+            const spacing = 2.5;
+            const barWidth = Math.min(1.2, spacing * 0.7);
+            
+            const totalX = (xLabels.length - 1) * spacing;
+            const totalZ = (zLabels.length - 1) * spacing;
+            const startX = -totalX / 2;
+            const startZ = -totalZ / 2;
+
+            createYAxis(maxValue);
+
+            let barIndex = 0;
+            const totalBars = xLabels.length * zLabels.length;
+            
+            zLabels.forEach((zLabel, zIdx) => {
+                const z = startZ + zIdx * spacing;
+                
+                xLabels.forEach((xLabel, xIdx) => {
+                    const x = startX + xIdx * spacing;
+                    const value = data[zIdx][xIdx];
+                    
+                    const geometry = new THREE.BoxGeometry(barWidth, 1, barWidth);
+                    const material = new THREE.MeshStandardMaterial({
+                        color: getBarColor(barIndex, totalBars),
+                        metalness: 0.3,
+                        roughness: 0.5
+                    });
+                    
+                    const bar = new THREE.Mesh(geometry, material);
+                    bar.position.set(x, 0, z);
+                    bar.castShadow = true;
+                    bar.receiveShadow = true;
+                    scene.add(bar);
+                    
+                    const targetHeight = (value / maxValue) * 10;
+                    bars.push({
+                        mesh: bar,
+                        label: `${zLabel} - ${xLabel}`,
+                        value: value,
+                        targetHeight: targetHeight,
+                        baseY: barWidth / 2
+                    });
+                    
+                    animationProgress[barIndex] = 0;
+                    barIndex++;
+                });
+                
+                createZLabel(startX - 3, z, zLabel);
+            });
+            
+            xLabels.forEach((xLabel, xIdx) => {
+                const x = startX + xIdx * spacing;
+                createXLabel(x, startZ - totalZ / 2 - 2, xLabel);
+            });
+        }
+
+        function createYAxis(maxValue) {
+            const steps = 5;
+            for (let i = 0; i <= steps; i++) {
+                const ratio = i / steps;
+                const y = ratio * 10;
+                const value = Math.round(ratio * maxValue);
+                
+                const lineGeometry = new THREE.BufferGeometry().setFromPoints([
+                    new THREE.Vector3(-15, y, -15),
+                    new THREE.Vector3(-14, y, -15)
+                ]);
+                const lineMaterial = new THREE.LineBasicMaterial({ color: 0x666666 });
+                const line = new THREE.Line(lineGeometry, lineMaterial);
+                scene.add(line);
+                
+                createYAxisLabel(-16, y, -15, value.toString());
+            }
+        }
+
+        function createXLabel(x, z, text) {
+            const label = document.createElement('div');
+            label.className = 'axis-label';
+            label.textContent = text;
+            updateLabelPosition(label, x, 0, z);
+            document.body.appendChild(label);
+            labelElements.push(label);
+            labelPositions.push({ x, y: 0, z });
+        }
+
+        function createZLabel(x, z, text) {
+            const label = document.createElement('div');
+            label.className = 'axis-label';
+            label.textContent = text;
+            updateLabelPosition(label, x, 0, z);
+            document.body.appendChild(label);
+            labelElements.push(label);
+            labelPositions.push({ x, y: 0, z });
+        }
+
+        function createYAxisLabel(x, y, z, text) {
+            const label = document.createElement('div');
+            label.className = 'axis-label';
+            label.textContent = text;
+            updateLabelPosition(label, x, y, z);
+            document.body.appendChild(label);
+            labelElements.push(label);
+            labelPositions.push({ x, y, z });
+        }
+
+        function updateLabelPosition(label, x, y, z) {
+            const vector = new THREE.Vector3(x, y, z);
+            vector.project(camera);
+            
+            const container = document.getElementById('canvas-container');
+            const rect = container.getBoundingClientRect();
+            
+            const screenX = (vector.x * 0.5 + 0.5) * rect.width + rect.left;
+            const screenY = (-vector.y * 0.5 + 0.5) * rect.height + rect.top;
+            
+            label.style.left = screenX + 'px';
+            label.style.top = screenY + 'px';
+        }
+
+        function updateColors() {
+            bars.forEach((bar, index) => {
+                bar.mesh.material.color = getBarColor(index, bars.length);
+            });
+        }
+
+        function renderCustomData() {
+            const input = document.getElementById('custom-data').value.trim();
+            if (!input) return;
+            
+            try {
+                const data = JSON.parse(input);
+                if (Array.isArray(data) && data.every(item => item.label && typeof item.value === 'number')) {
+                    datasets.custom = {
+                        name: '自定义数据',
+                        type: '1d',
+                        data: data
+                    };
+                    currentDataset = 'custom';
+                    saveConfig();
+                    renderBars();
+                }
+            } catch (e) {
+                alert('JSON 格式错误，请使用格式: [{"label":"A","value":100},...]');
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            bars.forEach((bar, index) => {
+                if (animationProgress[index] < 1) {
+                    animationProgress[index] = Math.min(animationProgress[index] + 0.02, 1);
+                    const eased = 1 - Math.pow(1 - animationProgress[index], 3);
+                    const currentHeight = eased * bar.targetHeight;
+                    bar.mesh.scale.y = currentHeight;
+                    bar.mesh.position.y = bar.baseY + currentHeight / 2;
+                }
+            });
+            
+            labelElements.forEach((label, i) => {
+                const pos = labelPositions[i];
+                if (pos) {
+                    updateLabelPosition(label, pos.x, pos.y, pos.z);
+                }
+            });
+            
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        init();
+    </script>
+</body>
+</html>
