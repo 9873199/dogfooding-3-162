@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>三维数据柱状图查看器</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Microsoft YaHei', Arial, sans-serif;
+            background: #1a1a2e;
+            overflow: hidden;
+        }
+        
+        #container {
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+        }
+        
+        #canvas-container {
+            width: 100%;
+            height: 100%;
+        }
+        
+        #controls {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 20px;
+            border-radius: 10px;
+            color: #fff;
+            min-width: 320px;
+            max-width: 400px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .control-group {
+            margin-bottom: 15px;
+        }
+        
+        .control-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-size: 14px;
+            color: #aaa;
+        }
+        
+        select, textarea, button {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #444;
+            border-radius: 5px;
+            background: #2a2a3e;
+            color: #fff;
+            font-size: 14px;
+        }
+        
+        select:focus, textarea:focus {
+            outline: none;
+            border-color: #4a9eff;
+        }
+        
+        textarea {
+            min-height: 120px;
+            resize: vertical;
+            font-family: 'Consolas', monospace;
+        }
+        
+        button {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border: none;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.3s ease;
+            margin-top: 10px;
+        }
+        
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(102, 126, 234, 0.4);
+        }
+        
+        button:active {
+            transform: translateY(0);
+        }
+        
+        #tooltip {
+            position: absolute;
+            background: rgba(0, 0, 0, 0.9);
+            color: #fff;
+            padding: 12px 16px;
+            border-radius: 8px;
+            font-size: 14px;
+            pointer-events: none;
+            display: none;
+            z-index: 1000;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(10px);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+        }
+        
+        #tooltip .name {
+            font-weight: bold;
+            color: #4a9eff;
+            margin-bottom: 4px;
+        }
+        
+        #tooltip .value {
+            color: #fff;
+        }
+        
+        .color-schemes {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        
+        .color-scheme {
+            width: 40px;
+            height: 40px;
+            border-radius: 5px;
+            cursor: pointer;
+            border: 2px solid transparent;
+            transition: all 0.3s ease;
+        }
+        
+        .color-scheme:hover {
+            transform: scale(1.1);
+        }
+        
+        .color-scheme.active {
+            border-color: #fff;
+            box-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
+        }
+        
+        .info {
+            font-size: 12px;
+            color: #888;
+            margin-top: 10px;
+            line-height: 1.5;
+        }
+        
+        h2 {
+            margin-bottom: 15px;
+            font-size: 18px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+    </style>
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
+</head>
+<body>
+    <div id="container">
+        <div id="canvas-container"></div>
+        <div id="controls">
+            <h2>📊 三维数据柱状图</h2>
+            
+            <div class="control-group">
+                <label>选择数据集</label>
+                <select id="dataset-select">
+                    <option value="A">月度销售额</option>
+                    <option value="B">季度利润对比</option>
+                    <option value="C">编程语言热度</option>
+                    <option value="D">年度用户增长</option>
+                    <option value="E">游戏帧率测试</option>
+                </select>
+            </div>
+            
+            <div class="control-group">
+                <label>配色方案</label>
+                <div class="color-schemes" id="color-schemes">
+                    <div class="color-scheme active" data-scheme="gradient" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);"></div>
+                    <div class="color-scheme" data-scheme="ocean" style="background: linear-gradient(135deg, #2193b0 0%, #6dd5ed 100%);"></div>
+                    <div class="color-scheme" data-scheme="sunset" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);"></div>
+                    <div class="color-scheme" data-scheme="forest" style="background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);"></div>
+                    <div class="color-scheme" data-scheme="fire" style="background: linear-gradient(135deg, #fc4a1a 0%, #f7b733 100%);"></div>
+                </div>
+            </div>
+            
+            <div class="control-group">
+                <label>自定义数据 (JSON格式)</label>
+                <textarea id="custom-data" placeholder='{
+  "name": "自定义数据",
+  "type": "1d",
+  "labels": ["A", "B", "C"],
+  "values": [10, 20, 30]
+}'></textarea>
+                <button id="render-custom">渲染自定义数据</button>
+            </div>
+            
+            <div class="info">
+                🖱️ 鼠标拖拽旋转视角<br>
+                🔄 滚轮缩放<br>
+                👆 悬停查看详情
+            </div>
+        </div>
+        <div id="tooltip">
+            <div class="name"></div>
+            <div class="value"></div>
+        </div>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // 预置数据集
+        const datasets = {
+            A: {
+                name: "月度销售额",
+                type: "1d",
+                labels: ["一月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "十一月", "十二月"],
+                values: [42, 38, 55, 48, 62, 71, 58, 65, 73, 80, 91, 88]
+            },
+            B: {
+                name: "季度利润对比",
+                type: "2d",
+                rowLabels: ["硬件", "软件", "服务"],
+                colLabels: ["Q1", "Q2", "Q3", "Q4"],
+                values: [
+                    [120, 95, 130, 145],
+                    [200, 210, 195, 240],
+                    [80, 90, 110, 125]
+                ]
+            },
+            C: {
+                name: "编程语言热度",
+                type: "1d",
+                labels: ["Python", "JavaScript", "TypeScript", "Java", "Go", "Rust", "C++", "Swift"],
+                values: [95, 88, 76, 72, 65, 58, 53, 41]
+            },
+            D: {
+                name: "年度用户增长",
+                type: "2d",
+                rowLabels: ["华东", "华南", "华北", "西部"],
+                colLabels: ["2022", "2023", "2024", "2025"],
+                values: [
+                    [1200, 1800, 2500, 3200],
+                    [800, 1100, 1600, 2100],
+                    [600, 900, 1300, 1700],
+                    [400, 650, 950, 1400]
+                ]
+            },
+            E: {
+                name: "游戏帧率测试",
+                type: "1d",
+                labels: ["场景A", "场景B", "场景C", "场景D", "场景E", "场景F"],
+                values: [144, 120, 98, 75, 60, 45]
+            }
+        };
+
+        // 配色方案
+        const colorSchemes = {
+            gradient: { start: new THREE.Color(0x667eea), end: new THREE.Color(0x764ba2) },
+            ocean: { start: new THREE.Color(0x2193b0), end: new THREE.Color(0x6dd5ed) },
+            sunset: { start: new THREE.Color(0xf093fb), end: new THREE.Color(0xf5576c) },
+            forest: { start: new THREE.Color(0x11998e), end: new THREE.Color(0x38ef7d) },
+            fire: { start: new THREE.Color(0xfc4a1a), end: new THREE.Color(0xf7b733) }
+        };
+
+        // 全局变量
+        let scene, camera, renderer, controls;
+        let bars = [];
+        let labels = [];
+        let yAxisLabels = [];
+        let gridHelper;
+        let axesHelper;
+        let raycaster, mouse;
+        let hoveredBar = null;
+        let currentDataset = 'A';
+        let currentColorScheme = 'gradient';
+        let animationId;
+
+        // 初始化场景
+        function init() {
+            const container = document.getElementById('canvas-container');
+            
+            // 场景
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x1a1a2e);
+            scene.fog = new THREE.Fog(0x1a1a2e, 50, 200);
+
+            // 相机
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(30, 30, 40);
+
+            // 渲染器
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            container.appendChild(renderer.domElement);
+
+            // 控制器
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.minDistance = 10;
+            controls.maxDistance = 150;
+
+            // 光照
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+            scene.add(ambientLight);
+
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            directionalLight.position.set(20, 50, 20);
+            directionalLight.castShadow = true;
+            directionalLight.shadow.mapSize.width = 2048;
+            directionalLight.shadow.mapSize.height = 2048;
+            scene.add(directionalLight);
+
+            const pointLight = new THREE.PointLight(0x667eea, 0.5);
+            pointLight.position.set(-20, 30, -20);
+            scene.add(pointLight);
+
+            // 地面网格
+            gridHelper = new THREE.GridHelper(100, 50, 0x444444, 0x222222);
+            scene.add(gridHelper);
+
+            // 坐标轴
+            axesHelper = new THREE.AxesHelper(10);
+            scene.add(axesHelper);
+
+            // Raycaster
+            raycaster = new THREE.Raycaster();
+            mouse = new THREE.Vector2();
+
+            // 事件监听
+            window.addEventListener('resize', onWindowResize);
+            renderer.domElement.addEventListener('mousemove', onMouseMove);
+
+            // 加载保存的配置
+            loadConfig();
+
+            // 渲染初始数据
+            renderChart(datasets[currentDataset]);
+
+            // 动画循环
+            animate();
+        }
+
+        // 创建文字纹理
+        function createTextTexture(text, color = '#ffffff', fontSize = 64) {
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            canvas.width = 512;
+            canvas.height = 128;
+            
+            ctx.fillStyle = 'rgba(0,0,0,0)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            ctx.font = `bold ${fontSize}px "Microsoft YaHei", Arial, sans-serif`;
+            ctx.fillStyle = color;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(text, canvas.width / 2, canvas.height / 2);
+            
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.minFilter = THREE.LinearFilter;
+            return texture;
+        }
+
+        // 创建标签
+        function createLabel(text, position, rotation = { x: -Math.PI / 2, y: 0, z: 0 }) {
+            const texture = createTextTexture(text);
+            const material = new THREE.SpriteMaterial({ map: texture, transparent: true });
+            const sprite = new THREE.Sprite(material);
+            sprite.position.copy(position);
+            sprite.scale.set(6, 1.5, 1);
+            scene.add(sprite);
+            return sprite;
+        }
+
+        // 渲染图表
+        function renderChart(data) {
+            // 清除旧的柱状图和标签
+            bars.forEach(bar => {
+                scene.remove(bar.mesh);
+                bar.mesh.geometry.dispose();
+                bar.mesh.material.dispose();
+            });
+            bars = [];
+            
+            labels.forEach(label => scene.remove(label));
+            labels = [];
+            
+            yAxisLabels.forEach(label => scene.remove(label));
+            yAxisLabels = [];
+
+            const scheme = colorSchemes[currentColorScheme];
+            let maxValue = 0;
+            let allValues = [];
+
+            if (data.type === '1d') {
+                // 一维数据
+                const count = data.values.length;
+                const spacing = 4;
+                const startX = -(count - 1) * spacing / 2;
+                maxValue = Math.max(...data.values);
+                allValues = data.values;
+
+                data.values.forEach((value, index) => {
+                    const height = value / maxValue * 20;
+                    const geometry = new THREE.BoxGeometry(2.5, height, 2.5);
+                    geometry.translate(0, height / 2, 0);
+                    
+                    const color = scheme.start.clone().lerp(scheme.end, index / (count - 1 || 1));
+                    const material = new THREE.MeshPhongMaterial({ 
+                        color: color,
+                        emissive: color,
+                        emissiveIntensity: 0.1,
+                        shininess: 100
+                    });
+                    
+                    const mesh = new THREE.Mesh(geometry, material);
+                    mesh.position.set(startX + index * spacing, 0, 0);
+                    mesh.castShadow = true;
+                    mesh.receiveShadow = true;
+                    mesh.userData = { 
+                        name: data.labels[index], 
+                        value: value,
+                        originalColor: color.clone(),
+                        targetHeight: height,
+                        currentHeight: 0
+                    };
+                    
+                    // 初始高度为0
+                    mesh.scale.y = 0.01;
+                    
+                    scene.add(mesh);
+                    bars.push({ mesh, targetHeight: height });
+
+                    // X轴标签
+                    const labelPos = new THREE.Vector3(startX + index * spacing, 0, 3);
+                    const label = createLabel(data.labels[index], labelPos);
+                    labels.push(label);
+                });
+
+            } else {
+                // 二维数据
+                const rows = data.values.length;
+                const cols = data.values[0].length;
+                const spacingX = 5;
+                const spacingZ = 5;
+                const startX = -(cols - 1) * spacingX / 2;
+                const startZ = -(rows - 1) * spacingZ / 2;
+
+                data.values.forEach(row => {
+                    allValues = allValues.concat(row);
+                });
+                maxValue = Math.max(...allValues);
+
+                let barIndex = 0;
+                data.values.forEach((row, rowIndex) => {
+                    row.forEach((value, colIndex) => {
+                        const height = value / maxValue * 20;
+                        const geometry = new THREE.BoxGeometry(3, height, 3);
+                        geometry.translate(0, height / 2, 0);
+                        
+                        const t = barIndex / (rows * cols - 1 || 1);
+                        const color = scheme.start.clone().lerp(scheme.end, t);
+                        const material = new THREE.MeshPhongMaterial({ 
+                            color: color,
+                            emissive: color,
+                            emissiveIntensity: 0.1,
+                            shininess: 100
+                        });
+                        
+                        const mesh = new THREE.Mesh(geometry, material);
+                        mesh.position.set(
+                            startX + colIndex * spacingX,
+                            0,
+                            startZ + rowIndex * spacingZ
+                        );
+                        mesh.castShadow = true;
+                        mesh.receiveShadow = true;
+                        mesh.userData = { 
+                            name: `${data.rowLabels[rowIndex]} - ${data.colLabels[colIndex]}`, 
+                            value: value,
+                            originalColor: color.clone(),
+                            targetHeight: height,
+                            currentHeight: 0
+                        };
+                        
+                        mesh.scale.y = 0.01;
+                        
+                        scene.add(mesh);
+                        bars.push({ mesh, targetHeight: height });
+                        barIndex++;
+                    });
+                });
+
+                // X轴标签（列）
+                for (let i = 0; i < cols; i++) {
+                    const labelPos = new THREE.Vector3(startX + i * spacingX, 0, startZ + rows * spacingZ / 2 + 3);
+                    const label = createLabel(data.colLabels[i], labelPos);
+                    labels.push(label);
+                }
+
+                // Z轴标签（行）
+                for (let i = 0; i < rows; i++) {
+                    const labelPos = new THREE.Vector3(startX - cols * spacingX / 2 - 4, 0, startZ + i * spacingZ);
+                    const label = createLabel(data.rowLabels[i], labelPos);
+                    labels.push(label);
+                }
+            }
+
+            // Y轴刻度
+            const ySteps = 5;
+            for (let i = 0; i <= ySteps; i++) {
+                const value = Math.round(maxValue * i / ySteps);
+                const y = 20 * i / ySteps;
+                const labelPos = new THREE.Vector3(-25, y, 0);
+                const label = createLabel(value.toString(), labelPos);
+                yAxisLabels.push(label);
+            }
+
+            // 入场动画
+            animateEntrance();
+        }
+
+        // 入场动画
+        function animateEntrance() {
+            const duration = 1000;
+            const startTime = Date.now();
+
+            function updateAnimation() {
+                const elapsed = Date.now() - startTime;
+                const progress = Math.min(elapsed / duration, 1);
+                const eased = 1 - Math.pow(1 - progress, 3);
+
+                bars.forEach((bar, index) => {
+                    const staggerDelay = index * 50;
+                    const localProgress = Math.max(0, Math.min((elapsed - staggerDelay) / (duration - 200), 1));
+                    const localEased = 1 - Math.pow(1 - localProgress, 3);
+                    
+                    bar.mesh.scale.y = 0.01 + localEased * 0.99;
+                    bar.mesh.position.y = 0;
+                });
+
+                if (progress < 1 || bars.some((bar, i) => {
+                    const staggerDelay = i * 50;
+                    return (elapsed - staggerDelay) / (duration - 200) < 1;
+                })) {
+                    requestAnimationFrame(updateAnimation);
+                }
+            }
+
+            updateAnimation();
+        }
+
+        // 更新柱状图颜色
+        function updateBarColors() {
+            const scheme = colorSchemes[currentColorScheme];
+            bars.forEach((bar, index) => {
+                const t = index / (bars.length - 1 || 1);
+                const color = scheme.start.clone().lerp(scheme.end, t);
+                bar.mesh.material.color.copy(color);
+                bar.mesh.material.emissive.copy(color);
+                bar.mesh.userData.originalColor = color.clone();
+            });
+        }
+
+        // 鼠标移动事件
+        function onMouseMove(event) {
+            const rect = renderer.domElement.getBoundingClientRect();
+            mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+            mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObjects(bars.map(b => b.mesh));
+
+            const tooltip = document.getElementById('tooltip');
+
+            if (intersects.length > 0) {
+                const object = intersects[0].object;
+                
+                if (hoveredBar !== object) {
+                    // 恢复之前的高亮
+                    if (hoveredBar) {
+                        hoveredBar.material.emissiveIntensity = 0.1;
+                        hoveredBar.material.color.copy(hoveredBar.userData.originalColor);
+                    }
+                    
+                    // 高亮新的柱子
+                    hoveredBar = object;
+                    hoveredBar.material.emissiveIntensity = 0.5;
+                    hoveredBar.material.color.addScalar(0.2);
+                    
+                    // 显示tooltip
+                    tooltip.style.display = 'block';
+                    tooltip.querySelector('.name').textContent = object.userData.name;
+                    tooltip.querySelector('.value').textContent = `数值: ${object.userData.value}`;
+                }
+                
+                // 更新tooltip位置
+                tooltip.style.left = event.clientX + 15 + 'px';
+                tooltip.style.top = event.clientY + 15 + 'px';
+            } else {
+                if (hoveredBar) {
+                    hoveredBar.material.emissiveIntensity = 0.1;
+                    hoveredBar.material.color.copy(hoveredBar.userData.originalColor);
+                    hoveredBar = null;
+                }
+                tooltip.style.display = 'none';
+            }
+        }
+
+        // 窗口大小改变
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // 动画循环
+        function animate() {
+            animationId = requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        // 保存配置
+        function saveConfig() {
+            localStorage.setItem('chartConfig', JSON.stringify({
+                dataset: currentDataset,
+                colorScheme: currentColorScheme
+            }));
+        }
+
+        // 加载配置
+        function loadConfig() {
+            const saved = localStorage.getItem('chartConfig');
+            if (saved) {
+                const config = JSON.parse(saved);
+                currentDataset = config.dataset || 'A';
+                currentColorScheme = config.colorScheme || 'gradient';
+                
+                document.getElementById('dataset-select').value = currentDataset;
+                document.querySelectorAll('.color-scheme').forEach(el => {
+                    el.classList.toggle('active', el.dataset.scheme === currentColorScheme);
+                });
+            }
+        }
+
+        // UI事件绑定
+        document.getElementById('dataset-select').addEventListener('change', (e) => {
+            currentDataset = e.target.value;
+            renderChart(datasets[currentDataset]);
+            saveConfig();
+        });
+
+        document.querySelectorAll('.color-scheme').forEach(el => {
+            el.addEventListener('click', () => {
+                document.querySelectorAll('.color-scheme').forEach(s => s.classList.remove('active'));
+                el.classList.add('active');
+                currentColorScheme = el.dataset.scheme;
+                updateBarColors();
+                saveConfig();
+            });
+        });
+
+        document.getElementById('render-custom').addEventListener('click', () => {
+            try {
+                const jsonText = document.getElementById('custom-data').value.trim();
+                if (!jsonText) {
+                    alert('请输入JSON数据');
+                    return;
+                }
+                
+                const customData = JSON.parse(jsonText);
+                
+                // 验证数据格式
+                if (!customData.type || !customData.values) {
+                    alert('数据格式错误：需要包含 type 和 values 字段');
+                    return;
+                }
+                
+                if (customData.type === '1d') {
+                    if (!customData.labels || customData.labels.length !== customData.values.length) {
+                        alert('一维数据需要 labels 数组，且长度与 values 相同');
+                        return;
+                    }
+                } else if (customData.type === '2d') {
+                    if (!customData.rowLabels || !customData.colLabels) {
+                        alert('二维数据需要 rowLabels 和 colLabels 数组');
+                        return;
+                    }
+                }
+                
+                renderChart(customData);
+            } catch (e) {
+                alert('JSON解析错误: ' + e.message);
+            }
+        });
+
+        // 初始化
+        init();
+    </script>
+</body>
+</html>
